@@ -7,121 +7,201 @@
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <style>
   body { font-family: system-ui, sans-serif; background:#111; color:#eee; margin:0; padding:16px; text-align:center; }
-  video { width:100%; max-width:960px; background:#000; border-radius:10px; margin-top:12px; }
+  h2 { margin-top:12px; }
+  .screen { display:none; }
+  .screen.active { display:block; }
+  input, select { font-size:18px; padding:10px; margin:6px; border-radius:10px; border:1px solid #444; background:#222; color:#eee; text-align:center; }
   button { font-size:18px; padding:12px 22px; margin:8px 4px; border:0; border-radius:10px; background:#2d7ff9; color:#fff; cursor:pointer; }
-  select, label { font-size:16px; margin:6px; }
-  #link { word-break:break-all; background:#222; padding:12px; border-radius:10px; margin:12px auto; max-width:960px; font-size:15px; }
-  #status { color:#aaa; margin-top:10px; }
-  .hidden { display:none; }
+  button.gray { background:#444; }
+  video { width:100%; max-width:960px; background:#000; border-radius:10px; margin-top:12px; }
+  .box { background:#222; padding:12px; border-radius:10px; margin:12px auto; max-width:960px; word-break:break-all; }
+  .status { color:#aaa; margin-top:10px; min-height:1.2em; }
+  .err { color:#ff8080; margin-top:10px; min-height:1.2em; }
+  label { font-size:16px; margin:6px; }
 </style>
 </head>
 <body>
-<h2>Стрим экрана</h2>
 
-<!-- Режим ЗРИТЕЛЯ: открывается по ссылке -->
-<section id="viewer" class="hidden">
-  <p id="vstatus">Подключаюсь к трансляции...</p>
-  <video id="remote" autoplay playsinline controls></video>
+<!-- ЭКРАН 1: пароль -->
+<section id="login" class="screen">
+  <h2>Введи пароль</h2>
+  <input id="pass" type="password" inputmode="numeric" placeholder="пароль">
+  <br>
+  <button id="okBtn">Ок</button>
+  <div id="loginErr" class="err"></div>
 </section>
 
-<!-- Режим ВЕДУЩЕГО: запускаешь на компьютере -->
-<section id="host">
+<!-- ЭКРАН 2: меню -->
+<section id="menu" class="screen">
+  <h2>Что сделаем?</h2>
+  <button id="goHost">Начать трансляцию</button>
+  <button id="goView">Смотреть</button>
+</section>
+
+<!-- ЭКРАН 3: ведущий -->
+<section id="host" class="screen">
+  <h2>Трансляция</h2>
   <div>
-    <label>Качество
-      <select id="quality">
-        <option value="720">720p</option>
-        <option value="1080" selected>1080p</option>
-      </select>
-    </label>
-    <label>FPS
-      <select id="fps">
-        <option value="15">15</option>
-        <option value="30" selected>30</option>
-        <option value="60">60</option>
-      </select>
-    </label>
+    Качество
+    <select id="quality">
+      <option value="720">720p</option>
+      <option value="1080" selected>1080p</option>
+    </select>
+    FPS
+    <select id="fps">
+      <option value="15">15</option>
+      <option value="30" selected>30</option>
+      <option value="60">60</option>
+    </select>
     <label><input type="checkbox" id="audio" checked> звук</label>
   </div>
   <button id="start">Начать трансляцию</button>
-  <button id="stop" class="hidden">Остановить</button>
-  <div id="link"></div>
-  <video id="local" autoplay muted playsinline class="hidden"></video>
-  <div id="status"></div>
+  <button id="stop" class="gray" style="display:none">Остановить</button>
+  <div id="link" class="box" style="display:none"></div>
+  <video id="local" autoplay muted playsinline style="display:none"></video>
+  <div id="hostStatus" class="status"></div>
+  <button class="gray backBtn">Назад в меню</button>
+</section>
+
+<!-- ЭКРАН 4: зритель -->
+<section id="view" class="screen">
+  <h2>Смотреть трансляцию</h2>
+  <input id="code" placeholder="код трансляции">
+  <br>
+  <button id="connectBtn">Подключиться</button>
+  <video id="remote" autoplay playsinline controls style="display:none"></video>
+  <div id="viewStatus" class="status"></div>
+  <button class="gray backBtn">Назад в меню</button>
 </section>
 
 <script>
 const $ = id => document.getElementById(id);
-const watchId = new URLSearchParams(location.search).get('id');
+const PASSWORD = '1234';
+const urlId = new URLSearchParams(location.search).get('id');
 
 let peer = null;
 let screenStream = null;
 
-// ===== РЕЖИМ ЗРИТЕЛЯ =====
-if (watchId) {
-  $('host').classList.add('hidden');
-  $('viewer').classList.remove('hidden');
+function show(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  $(id).classList.add('active');
+}
+
+function afterLogin() {
+  // Если открыли ссылку с кодом, сразу переходим к просмотру
+  show(urlId ? 'view' : 'menu');
+}
+
+// ===== Пароль =====
+function checkPass() {
+  if ($('pass').value === PASSWORD) {
+    sessionStorage.setItem('ok', '1');
+    $('loginErr').textContent = '';
+    afterLogin();
+  } else {
+    $('loginErr').textContent = 'Неверный пароль';
+  }
+}
+$('okBtn').onclick = checkPass;
+$('pass').addEventListener('keydown', e => { if (e.key === 'Enter') checkPass(); });
+
+// Код из ссылки подставляем в поле
+if (urlId) $('code').value = urlId;
+
+// Если пароль уже вводили в этой вкладке, пропускаем экран
+if (sessionStorage.getItem('ok')) afterLogin();
+else show('login');
+
+// ===== Меню =====
+$('goHost').onclick = () => show('host');
+$('goView').onclick = () => show('view');
+
+document.querySelectorAll('.backBtn').forEach(b => {
+  b.onclick = () => { resetAll(); show('menu'); };
+});
+
+// ===== Сброс всего =====
+function resetAll() {
+  if (screenStream) screenStream.getTracks().forEach(t => t.stop());
+  screenStream = null;
+  if (peer) { peer.destroy(); peer = null; }
+
+  $('local').srcObject = null;
+  $('local').style.display = 'none';
+  $('remote').srcObject = null;
+  $('remote').style.display = 'none';
+  $('link').style.display = 'none';
+  $('link').innerHTML = '';
+  $('start').style.display = '';
+  $('stop').style.display = 'none';
+  $('hostStatus').textContent = '';
+  $('viewStatus').textContent = '';
+}
+
+// ===== Ведущий =====
+$('start').onclick = async () => {
+  const height = +$('quality').value;
+  const width = height === 1080 ? 1920 : 1280;
+  try {
+    screenStream = await navigator.mediaDevices.getDisplayMedia({
+      video: { width: { ideal: width }, height: { ideal: height }, frameRate: { ideal: +$('fps').value } },
+      audio: $('audio').checked
+    });
+  } catch (e) {
+    $('hostStatus').textContent = 'Захват отменён. Нужны Chrome или Edge на компьютере.';
+    return;
+  }
+
+  // Если нажали «Прекратить доступ» в системном окне
+  screenStream.getVideoTracks()[0].onended = resetAll;
+
+  $('local').srcObject = screenStream;
+  $('local').style.display = '';
+  $('start').style.display = 'none';
+  $('stop').style.display = '';
+  $('hostStatus').textContent = 'Запускаю...';
+
+  peer = new Peer();
+  peer.on('open', id => {
+    const url = `${location.origin}${location.pathname}?id=${id}`;
+    $('link').innerHTML = `Код: <b>${id}</b><br>Ссылка: <b>${url}</b>`;
+    $('link').style.display = '';
+    $('hostStatus').textContent = 'Ждём зрителей...';
+  });
+  peer.on('connection', conn => {
+    $('hostStatus').textContent = 'Зритель подключился';
+    peer.call(conn.peer, screenStream);
+  });
+  peer.on('error', e => $('hostStatus').textContent = 'Ошибка: ' + e.type);
+};
+
+$('stop').onclick = resetAll;
+
+// ===== Зритель =====
+$('connectBtn').onclick = () => {
+  const target = $('code').value.trim();
+  if (!target) {
+    $('viewStatus').textContent = 'Введи код трансляции';
+    return;
+  }
+  if (peer) peer.destroy();
+  $('viewStatus').textContent = 'Подключаюсь...';
 
   peer = new Peer();
   peer.on('open', () => {
-    // Говорим ведущему, что мы пришли. Он в ответ позвонит нам со стримом.
-    peer.connect(watchId);
+    peer.connect(target);
   });
   peer.on('call', call => {
-    call.answer(); // отвечаем без своего потока, только смотрим
+    call.answer();
     call.on('stream', s => {
       $('remote').srcObject = s;
-      $('vstatus').textContent = 'Трансляция идёт. Если не запустилась, нажми ▶';
+      $('remote').style.display = '';
+      $('viewStatus').textContent = 'Трансляция идёт. Если не запустилась, нажми ▶';
     });
-    call.on('close', () => $('vstatus').textContent = 'Трансляция закончилась');
+    call.on('close', () => $('viewStatus').textContent = 'Трансляция закончилась');
   });
-  peer.on('error', e => $('vstatus').textContent = 'Ошибка: ' + e.type + '. Попробуй обновить страницу.');
-}
-
-// ===== РЕЖИМ ВЕДУЩЕГО =====
-else {
-  $('start').onclick = async () => {
-    const height = +$('quality').value;
-    const width = height === 1080 ? 1920 : 1280;
-    try {
-      screenStream = await navigator.mediaDevices.getDisplayMedia({
-        video: { width: { ideal: width }, height: { ideal: height }, frameRate: { ideal: +$('fps').value } },
-        audio: $('audio').checked
-      });
-    } catch (e) {
-      $('status').textContent = 'Захват отменён или не поддерживается. Нужны Chrome или Edge на компьютере.';
-      return;
-    }
-
-    $('local').srcObject = screenStream;
-    $('local').classList.remove('hidden');
-    $('start').classList.add('hidden');
-    $('stop').classList.remove('hidden');
-
-    // Если нажали «Прекратить доступ» в системном окне
-    screenStream.getVideoTracks()[0].onended = stopAll;
-
-    peer = new Peer();
-    peer.on('open', id => {
-      const url = `${location.origin}${location.pathname}?id=${id}`;
-      $('link').innerHTML = `Ссылка для зрителей:<br><b>${url}</b>`;
-      $('status').textContent = 'Ждём зрителей...';
-    });
-    // Каждому, кто подключился, отправляем экран
-    peer.on('connection', conn => {
-      $('status').textContent = 'Зритель подключился';
-      peer.call(conn.peer, screenStream);
-    });
-    peer.on('error', e => $('status').textContent = 'Ошибка: ' + e.type);
-  };
-
-  $('stop').onclick = stopAll;
-}
-
-function stopAll() {
-  if (screenStream) screenStream.getTracks().forEach(t => t.stop());
-  if (peer) peer.destroy();
-  location.href = location.pathname; // перезагрузка, чистое состояние
-}
+  peer.on('error', e => $('viewStatus').textContent = 'Ошибка: ' + e.type + '. Проверь код.');
+};
 </script>
 </body>
 </html>
